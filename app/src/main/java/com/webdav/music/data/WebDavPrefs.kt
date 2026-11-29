@@ -47,9 +47,19 @@ object WebDavPrefs {
             .putString(KEY_URL, url)
             .putString(KEY_USER, user)
             .apply()
-        securePrefs(ctx).edit()
-            .putString(KEY_PASS, pass)
-            .apply()
+        // API 21-22 / 部分老车机的 AndroidKeyStore 可能不支持 AES256_GCM，
+        // EncryptedSharedPreferences 构造失败时回退到应用私有明文存储，
+        // 保证配置能保存；getPass 已按「加密 → 明文」顺序读取并迁移，不会因此丢密码。
+        try {
+            securePrefs(ctx).edit()
+                .putString(KEY_PASS, pass)
+                .apply()
+        } catch (t: Throwable) {
+            android.util.Log.w("WebDavPrefs", "EncryptedSharedPreferences unavailable, fallback to plain prefs", t)
+            prefs(ctx).edit()
+                .putString(KEY_PASS, pass)
+                .apply()
+        }
     }
 
     fun getUrl(ctx: Context): String = prefs(ctx).getString(KEY_URL, "") ?: ""

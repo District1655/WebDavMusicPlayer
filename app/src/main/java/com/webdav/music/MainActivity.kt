@@ -36,6 +36,7 @@ import com.webdav.music.playback.MediaCache
 import com.webdav.music.playback.PlaybackService
 import com.webdav.music.ui.TrackAdapter
 import com.webdav.music.util.LyricUtils
+import com.webdav.music.util.PlaybackError
 import com.webdav.music.webdav.OnlineMeta
 import com.webdav.music.webdav.WebDavClient
 import com.webdav.music.webdav.WebDavDataSourceFactory
@@ -620,8 +621,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // 网络异常、401、URL 错误等导致播放失败 → 明确提示
-            val cause = error.cause?.message ?: error.message ?: getString(R.string.unknown_error)
+            // 网络/TLS、401/404、容器不支持、编码不支持等 → 分类提示，便于定位低版本兼容问题
+            val mediaId = controller?.currentMediaItem?.mediaId
+            PlaybackError.logDiagnostic(error, mediaId)
+            val cause = PlaybackError.describe(this@MainActivity, error, mediaId)
             tvNowPlaying.text = getString(R.string.play_failed, cause)
             btnPlayPause.setImageResource(R.drawable.ic_play)
             Toast.makeText(this@MainActivity,

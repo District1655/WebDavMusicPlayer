@@ -3,6 +3,7 @@ package com.webdav.music.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -137,10 +138,14 @@ class PlaybackService : MediaSessionService() {
 
         player = exo
 
+        // FLAG_IMMUTABLE 在 API 23+ 才存在，低版本系统传入会变成未定义标志位；
+        // 这里按版本手动拼，避免依赖 PendingIntentCompat 的可空返回值。
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         val sessionIntent = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            flags
         )
         session = MediaSession.Builder(this, exo)
             .setSessionActivity(sessionIntent)

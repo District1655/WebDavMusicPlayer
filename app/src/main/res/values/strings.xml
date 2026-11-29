@@ -42,6 +42,16 @@
 
     <!-- 播放器 -->
     <string name="play_failed">播放失败：%1$s</string>
+    <string name="play_error_network">网络连接失败或超时，请检查 WebDAV 地址与网络</string>
+    <string name="play_error_cleartext">明文 HTTP 流量被系统拒绝</string>
+    <string name="play_error_http">WebDAV 访问失败（鉴权 / 404 / 状态码异常）</string>
+    <string name="play_error_ssl">TLS 或证书校验失败</string>
+    <string name="play_error_container_unsupported">不支持的音频容器格式</string>
+    <string name="play_error_file_corrupt">音频文件损坏，无法解析</string>
+    <string name="play_error_codec_unsupported">设备不支持该音频编码</string>
+    <string name="play_error_decoder_failed">解码器初始化或解码失败</string>
+    <string name="play_error_drm">音频受 DRM 保护，无法播放</string>
+    <string name="play_error_unknown">播放失败：%1$s</string>
 
     <!-- 收藏 -->
     <string name="toast_favorited">已收藏 %1$s</string>

@@ -18,7 +18,8 @@ android {
 
     defaultConfig {
         applicationId "com.webdav.music"
-        minSdk 29
+        // 支持 Android 5.0 (API 21) 及以上；Media3 / OkHttp 4 / androidx.security 均要求 API 21+
+        minSdk 21
         targetSdk 34
         versionCode autoVersionCode
         versionName autoVersionName
