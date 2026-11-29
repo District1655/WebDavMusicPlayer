@@ -459,10 +459,9 @@
             <LinearLayout
                 android:id="@+id/lyricBlock"
                 android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:gravity="center"
+                app:layout_constraintVertical_bias="0"
                 app:layout_constraintTop_toBottomOf="@id/tvPageArtist"
                 app:layout_constraintBottom_toTopOf="@id/progressRow"
                 app:layout_constraintStart_toStartOf="parent"

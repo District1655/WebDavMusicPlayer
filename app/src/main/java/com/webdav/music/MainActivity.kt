@@ -1259,6 +1259,19 @@ class MainActivity : AppCompatActivity() {
         tvPageLyric = findViewById(R.id.tvPageLyric)
         tvPageLyricPrev = findViewById(R.id.tvPageLyricPrev)
         tvPageLyricNext = findViewById(R.id.tvPageLyricNext)
+        // 歌词起始位置 = 歌手名到进度条距离 N 的 20%
+        val lyricBlock = findViewById<View?>(R.id.lyricBlock)
+        val progressRow = findViewById<View?>(R.id.progressRow)
+        fun applyLyricGap() {
+            val n = (progressRow?.top ?: 0) - (tvPageArtist?.bottom ?: 0)
+            if (n <= 0) return
+            val lp = lyricBlock?.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+            val target = (n * 0.2f).toInt()
+            if (lp.topMargin != target) {
+                lp.topMargin = target
+                lyricBlock.layoutParams = lp
+            }
+        }
         seekBarPage = findViewById(R.id.seekBarPage)
         tvPageTimeCur = findViewById(R.id.tvPageTimeCur)
         tvPageTimeTot = findViewById(R.id.tvPageTimeTot)
@@ -1269,7 +1282,10 @@ class MainActivity : AppCompatActivity() {
         // 在线封面按占位圆形裁剪（clipToOutline 依赖背景 outline）
         albumArtImageBig?.clipToOutline = true
         // 点底部播放栏展开播放页，左上角箭头返回主页
-        playerBar.setOnClickListener { playerPage?.visibility = View.VISIBLE }
+        playerBar.setOnClickListener {
+            playerPage?.visibility = View.VISIBLE
+            lyricBlock?.post { applyLyricGap() }
+        }
         findViewById<View?>(R.id.btnBack)?.setOnClickListener {
             playerPage?.visibility = View.GONE
         }
