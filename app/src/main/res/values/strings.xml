@@ -84,7 +84,6 @@
     <string name="settings_trust_self_signed">信任自签 SSL 证书（不安全，仅用于内网自建服务）</string>
     <string name="settings_auto_resume">打开应用自动续播（关闭则仅恢复位置，手动播放）</string>
     <string name="settings_custom_bg">自定义背景图（全局适配）</string>
-    <string name="settings_follow_night">跟随系统昼夜自动切换（关闭则固定夜间深色）</string>
     <string name="settings_pick_bg">选择背景图</string>
     <string name="settings_reset_bg">恢复默认</string>
     <string name="settings_cache">歌曲缓存（边听边存，改后下一首生效）</string>

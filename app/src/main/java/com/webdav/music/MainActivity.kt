@@ -526,14 +526,6 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<Button>(R.id.btnTheme).setOnClickListener { showThemeDialog() }
 
-        // 跟随系统昼夜：切换后立即全树重着色（含当前打开的对话框）
-        val switchFollowNight = view.findViewById<android.widget.Switch>(R.id.switchFollowNight)
-        switchFollowNight.isChecked = themePrefs.getBoolean("follow_system_night", true)
-        switchFollowNight.setOnCheckedChangeListener { _, isChecked ->
-            themePrefs.edit().putBoolean("follow_system_night", isChecked).apply()
-            applyTheme()
-        }
-
         // ---- 歌曲缓存设置 ----
         val switchCache = view.findViewById<android.widget.Switch>(R.id.switchCache)
         val btnCacheSize = view.findViewById<Button>(R.id.btnCacheSize)
@@ -1484,15 +1476,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun isSystemNight(): Boolean =
-        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-
     private fun applyTheme() {
         currentTheme = themePrefs.getInt("theme", 0).coerceIn(0, THEME_NAMES.size - 1)
-        val followNight = themePrefs.getBoolean("follow_system_night", true)
-        // 关闭跟随时固定夜间（保持历史深色外观），开启时随系统昼夜切换
-        resolvedNight = if (followNight) isSystemNight() else true
+        // 固定夜间深色外观（昼夜切换入口暂不开放）
+        resolvedNight = true
         val grads = ThemePalette.grads(currentTheme, resolvedNight)
         val (fgPrimary, fgDim) = ThemePalette.foreground(resolvedNight)
 
