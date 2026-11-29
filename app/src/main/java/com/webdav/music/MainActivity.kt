@@ -1402,6 +1402,14 @@ class MainActivity : AppCompatActivity() {
             .create()
         dialog.window?.setBackgroundDrawable(themeDialogBg())
         dialog.show()
+        // 尺寸限制：8 个选项在曲面屏上容易超出可视区，限制宽高并让列表滚动
+        // 必须在 show() 之后设置，AlertDialog.show() 会重置窗口布局参数
+        val dm = resources.displayMetrics
+        val targetDp = if (dm.heightPixels >= dm.widthPixels) 300f else 460f
+        dialog.window?.setLayout(
+            (targetDp * dm.density).toInt(),
+            (dm.heightPixels * 0.68f).toInt()
+        )
         // 主题切换对话框前景色也随昼夜适配
         val (fgPrimary, fgDim) = ThemePalette.foreground(resolvedNight)
         dialog.findViewById<View?>(android.R.id.content)?.let { tintTree(it, fgPrimary, fgDim) }
