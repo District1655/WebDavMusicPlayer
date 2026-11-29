@@ -214,6 +214,60 @@
                 android:text="@string/settings_cache_clear" />
         </LinearLayout>
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:textSize="12sp"
+            android:textColor="@color/player_text_dim"
+            android:text="@string/settings_debug_log" />
+
+        <android.widget.Switch
+            android:id="@+id/switchDebugLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/settings_debug_log_enable"
+            android:textColor="@android:color/white"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/tvDebugLogPath"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textSize="11sp"
+            android:textColor="@color/player_text_dim"
+            android:text="@string/settings_debug_path_default" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="4dp">
+
+            <Button
+                android:id="@+id/btnShareLog"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/btn_glass_bg"
+                android:textColor="@android:color/white"
+                android:textSize="14sp"
+                android:text="@string/settings_debug_share" />
+
+            <Button
+                android:id="@+id/btnExportLog"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/btn_glass_bg"
+                android:textColor="@android:color/white"
+                android:textSize="14sp"
+                android:text="@string/settings_debug_export" />
+        </LinearLayout>
+
         <Space
             android:layout_width="match_parent"
             android:layout_height="8dp" />

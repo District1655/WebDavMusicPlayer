@@ -92,6 +92,21 @@
     <string name="settings_cache_used_default">已用缓存：0 MB</string>
     <string name="settings_cache_clear">清空缓存</string>
 
+    <!-- 调试日志 -->
+    <string name="settings_debug_log">调试日志（默认关闭，退出应用自动关闭，仅本次会话生效）</string>
+    <string name="settings_debug_log_enable">开启调试日志</string>
+    <string name="settings_debug_path_default">日志：未开启</string>
+    <string name="settings_debug_path">日志：%1$s</string>
+    <string name="settings_debug_share">分享日志</string>
+    <string name="settings_debug_export">存到下载目录</string>
+    <string name="settings_debug_chooser">分享调试日志</string>
+    <string name="toast_debug_log_started">调试日志已开启，复现问题后点「分享日志」提交</string>
+    <string name="toast_debug_log_stopped">调试日志已关闭</string>
+    <string name="toast_debug_log_none">暂无日志，请先开启调试日志并复现问题</string>
+    <string name="toast_debug_log_exported">已导出到：%1$s</string>
+    <string name="toast_debug_log_export_failed">导出失败：%1$s</string>
+    <string name="toast_debug_log_storage_denied">未授予存储权限，无法写入公共下载目录（可改用「分享日志」）</string>
+
     <!-- 主题名称 -->
     <string-array name="theme_names">
         <item>星云紫</item>

@@ -24,6 +24,7 @@ object WebDavPrefs {
     private const val KEY_CACHE_ENABLED = "cache_enabled"
     private const val KEY_CACHE_MAX_MB = "cache_max_mb"
     private const val KEY_AUTO_RESUME = "auto_resume_play"
+    private const val KEY_DEBUG_LOG = "debug_log_enabled"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -124,5 +125,13 @@ object WebDavPrefs {
 
     fun setAutoResumePlay(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_AUTO_RESUME, enabled).apply()
+    }
+
+    /** 调试日志开关（默认 false；MainActivity 启动/退出时强制重置为 false，仅本次会话临时生效） */
+    fun isDebugLogEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_DEBUG_LOG, false)
+
+    fun setDebugLogEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_DEBUG_LOG, enabled).apply()
     }
 }

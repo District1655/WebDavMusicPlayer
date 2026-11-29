@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.C
@@ -36,6 +37,7 @@ import com.webdav.music.playback.MediaCache
 import com.webdav.music.playback.PlaybackService
 import com.webdav.music.ui.TrackAdapter
 import com.webdav.music.util.LyricUtils
+import com.webdav.music.util.DebugLog
 import com.webdav.music.util.PlaybackError
 import com.webdav.music.webdav.OnlineMeta
 import com.webdav.music.webdav.WebDavClient
@@ -129,6 +131,14 @@ class MainActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> uri?.let { importBg(it) } }
 
+    // 调试日志导出到公共下载目录（仅 Android 9 及以下需要存储权限；10+ 走 MediaStore 无需权限）
+    private val writeStoragePermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) exportDebugLogToDownloads() else
+            Toast.makeText(this, R.string.toast_debug_log_storage_denied, Toast.LENGTH_LONG).show()
+    }
+
     // 周期性进度刷新（播放中每 500ms 刷时间/进度条）
     private val progressHandler = Handler(Looper.getMainLooper())
     private val progressRunnable = object : Runnable {
@@ -147,6 +157,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 调试日志默认关闭：每次启动强制复位，保证仅当次会话可临时开启
+        WebDavPrefs.setDebugLogEnabled(this, false)
+        DebugLog.disable()
         // 崩溃日志采集：闪退时堆栈写入 files/crash/，便于无 adb 场景排查
         installCrashHandler()
         // 分辨率自适应：保证 UI 短边恒为 360dp，控件大小随车机屏幕等比缩放
@@ -308,6 +321,13 @@ class MainActivity : AppCompatActivity() {
         controller = null
     }
 
+    override fun onDestroy() {
+        // 退出应用自动关闭调试日志（复位开关 + 停止抓取线程，避免残留）
+        DebugLog.disable()
+        WebDavPrefs.setDebugLogEnabled(this, false)
+        super.onDestroy()
+    }
+
     /** 打开 APP 自动恢复上次播放位置：上次的歌还在就恢复到该曲目，不在了就选第一首。
      *  仅恢复位置，用户需手动按播放键；开启"自动续播"设置时才自动播放。 */
     private fun resumeLastPlay(tracks: List<Track>) {
@@ -405,6 +425,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.Main) {
             val startedAt = android.os.SystemClock.elapsedRealtime()
             fun elapsedMs() = android.os.SystemClock.elapsedRealtime() - startedAt
+            DebugLog.log(android.util.Log.INFO, "Scan", "scan started")
             try {
                 val storedCount = withContext(Dispatchers.IO) {
                     val dav = WebDavClient(url, user, pass, WebDavPrefs.isTrustSelfSigned(this@MainActivity))
@@ -437,6 +458,8 @@ class MainActivity : AppCompatActivity() {
 
                 android.util.Log.d("WebDavScanFlow",
                     "scan flow complete count=$storedCount elapsedMs=${elapsedMs()}")
+                DebugLog.log(android.util.Log.INFO, "Scan",
+                    "scan complete count=$storedCount elapsedMs=${elapsedMs()}")
                 tvStatus.text = getString(R.string.status_scan_complete, storedCount)
                 // entries/tracks 已随 IO 块离开作用域，不与重新查询的完整列表叠加存活。
                 loadCachedTracks()
@@ -445,11 +468,15 @@ class MainActivity : AppCompatActivity() {
             } catch (e: WebDavScanException) {
                 android.util.Log.e("WebDavScanFlow",
                     "scan incomplete; previous library retained elapsedMs=${elapsedMs()}", e)
+                DebugLog.log(android.util.Log.WARN, "Scan",
+                    "scan incomplete elapsedMs=${elapsedMs()}", e)
                 tvStatus.text = getString(
                     R.string.status_scan_incomplete, e.message ?: getString(R.string.unknown_error))
             } catch (e: Exception) {
                 android.util.Log.e("WebDavScanFlow",
                     "scan or persistence failed elapsedMs=${elapsedMs()}", e)
+                DebugLog.log(android.util.Log.ERROR, "Scan",
+                    "scan failed elapsedMs=${elapsedMs()}", e)
                 tvStatus.text = getString(R.string.status_scan_failed, e.message ?: "")
             } finally {
                 btnScan.isEnabled = true
@@ -511,6 +538,43 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, R.string.toast_cache_cleared, Toast.LENGTH_SHORT).show()
             }
         }
+
+        // ---- 调试日志（默认关闭，仅本次会话临时生效） ----
+        val switchDebugLog = view.findViewById<android.widget.Switch>(R.id.switchDebugLog)
+        val tvDebugLogPath = view.findViewById<TextView>(R.id.tvDebugLogPath)
+        val btnShareLog = view.findViewById<Button>(R.id.btnShareLog)
+        val btnExportLog = view.findViewById<Button>(R.id.btnExportLog)
+        var syncingSwitch = false
+        fun refreshDebugLogUi() {
+            syncingSwitch = true
+            try {
+                switchDebugLog.isChecked = WebDavPrefs.isDebugLogEnabled(this@MainActivity)
+            } finally { syncingSwitch = false }
+            val file = DebugLog.currentFile()
+            tvDebugLogPath.text = file?.let {
+                getString(R.string.settings_debug_path, it.absolutePath)
+            } ?: getString(R.string.settings_debug_path_default)
+            btnShareLog.isEnabled = file != null
+            btnExportLog.isEnabled = file != null
+        }
+        refreshDebugLogUi()
+        switchDebugLog.setOnCheckedChangeListener { _, isChecked ->
+            if (syncingSwitch) return@setOnCheckedChangeListener
+            if (isChecked) {
+                val ok = DebugLog.enable(this@MainActivity)
+                WebDavPrefs.setDebugLogEnabled(this@MainActivity, ok)
+                if (ok) Toast.makeText(this@MainActivity,
+                    R.string.toast_debug_log_started, Toast.LENGTH_LONG).show()
+            } else {
+                DebugLog.disable()
+                WebDavPrefs.setDebugLogEnabled(this@MainActivity, false)
+                Toast.makeText(this@MainActivity,
+                    R.string.toast_debug_log_stopped, Toast.LENGTH_SHORT).show()
+            }
+            refreshDebugLogUi()
+        }
+        btnShareLog.setOnClickListener { shareDebugLog() }
+        btnExportLog.setOnClickListener { onExportDebugLogClicked() }
 
         etUrl.setText(WebDavPrefs.getUrl(this))
         etUser.setText(WebDavPrefs.getUser(this))
@@ -593,6 +657,55 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** 一键分享当前调试日志（FileProvider，无需存储权限） */
+    private fun shareDebugLog() {
+        DebugLog.flush()
+        val file = DebugLog.currentFile() ?: run {
+            Toast.makeText(this, R.string.toast_debug_log_none, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "WebDavMusicPlayer 调试日志")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(intent, getString(R.string.settings_debug_chooser)))
+        } catch (e: Exception) {
+            Toast.makeText(this,
+                getString(R.string.toast_debug_log_export_failed, e.message ?: ""),
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** 导出到公共下载目录：10+ 走 MediaStore 无需权限；9 及以下先申请存储权限 */
+    private fun onExportDebugLogClicked() {
+        if (android.os.Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            writeStoragePermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        exportDebugLogToDownloads()
+    }
+
+    private fun exportDebugLogToDownloads() {
+        lifecycleScope.launch {
+            val where = withContext(Dispatchers.IO) {
+                DebugLog.exportToDownloads(this@MainActivity)
+            }
+            if (where != null) {
+                Toast.makeText(this@MainActivity,
+                    getString(R.string.toast_debug_log_exported, where), Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this@MainActivity,
+                    R.string.toast_debug_log_none, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     // ---------- 播放器 UI 刷新 ----------
 
     private val playerListener = object : Player.Listener {
@@ -625,6 +738,9 @@ class MainActivity : AppCompatActivity() {
             val mediaId = controller?.currentMediaItem?.mediaId
             PlaybackError.logDiagnostic(error, mediaId)
             val cause = PlaybackError.describe(this@MainActivity, error, mediaId)
+            DebugLog.log(android.util.Log.ERROR, "Playback",
+                "player error mediaId=${mediaId ?: "<none>"} cause=$cause errorCode=${error.errorCode}",
+                error.cause)
             tvNowPlaying.text = getString(R.string.play_failed, cause)
             btnPlayPause.setImageResource(R.drawable.ic_play)
             Toast.makeText(this@MainActivity,

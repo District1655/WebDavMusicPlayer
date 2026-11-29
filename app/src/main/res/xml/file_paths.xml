@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 可分享的文件路径：调试日志 + 崩溃日志 -->
+<paths>
+    <external-files-path name="logs" path="logs/" />
+    <external-files-path name="crash" path="crash/" />
+</paths>
