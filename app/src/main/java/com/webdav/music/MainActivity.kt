@@ -16,6 +16,7 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
@@ -39,6 +40,7 @@ import com.webdav.music.ui.TrackAdapter
 import com.webdav.music.util.LyricUtils
 import com.webdav.music.util.DebugLog
 import com.webdav.music.util.PlaybackError
+import com.webdav.music.util.ThemePalette
 import com.webdav.music.webdav.OnlineMeta
 import com.webdav.music.webdav.WebDavClient
 import com.webdav.music.webdav.WebDavDataSourceFactory
@@ -83,6 +85,10 @@ class MainActivity : AppCompatActivity() {
     private val themePrefs by lazy { getSharedPreferences("ui_config", MODE_PRIVATE) }
     private val THEME_NAMES by lazy { resources.getStringArray(R.array.theme_names) }
     private val PLAY_MODE_NAMES by lazy { resources.getStringArray(R.array.play_mode_names) }
+    // 跟随系统昼夜：记录各 View 原始色值，避免反复 applyTheme 时基于已改色值误判
+    private val origTextColors = java.util.WeakHashMap<View, Int>()
+    private val origIconTints = java.util.WeakHashMap<View, Int>()
+    private var resolvedNight = true
 
     // 竖屏全屏播放页 + 播放列表弹层（仅竖屏布局存在，横屏为 null）
     private var playerPage: View? = null
@@ -90,6 +96,8 @@ class MainActivity : AppCompatActivity() {
     private var tvPageTitle: TextView? = null
     private var tvPageArtist: TextView? = null
     private var tvPageLyric: TextView? = null
+    private var tvPageLyricPrev: TextView? = null
+    private var tvPageLyricNext: TextView? = null
     private var seekBarPage: SeekBar? = null
     private var tvPageTimeCur: TextView? = null
     private var tvPageTimeTot: TextView? = null
@@ -230,6 +238,20 @@ class MainActivity : AppCompatActivity() {
 
         btnScan.setOnClickListener { startScan() }
         btnSettings.setOnClickListener { showSettingsDialog() }
+
+        // 系统返回键/手势落点：先关播放列表面板，再收回播放页回首页，最后才退出应用
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    queuePanel?.visibility == View.VISIBLE -> hideQueuePanel()
+                    playerPage?.visibility == View.VISIBLE -> playerPage?.visibility = View.GONE
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
 
         // 底部播放栏按钮
         btnPlayPause.setOnClickListener {
@@ -503,6 +525,14 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.toast_bg_reset, Toast.LENGTH_SHORT).show()
         }
         view.findViewById<Button>(R.id.btnTheme).setOnClickListener { showThemeDialog() }
+
+        // 跟随系统昼夜：切换后立即全树重着色（含当前打开的对话框）
+        val switchFollowNight = view.findViewById<android.widget.Switch>(R.id.switchFollowNight)
+        switchFollowNight.isChecked = themePrefs.getBoolean("follow_system_night", true)
+        switchFollowNight.setOnCheckedChangeListener { _, isChecked ->
+            themePrefs.edit().putBoolean("follow_system_night", isChecked).apply()
+            applyTheme()
+        }
 
         // ---- 歌曲缓存设置 ----
         val switchCache = view.findViewById<android.widget.Switch>(R.id.switchCache)
@@ -1017,14 +1047,19 @@ class MainActivity : AppCompatActivity() {
         val cur = tvLyricCur
         val next = tvLyricNext
         val page = tvPageLyric
-        if (prev == null && cur == null && next == null && page == null) return
+        val pagePrev = tvPageLyricPrev
+        val pageNext = tvPageLyricNext
+        if (prev == null && cur == null && next == null && page == null
+            && pagePrev == null && pageNext == null) return
         if (lrcLines.isEmpty()) {
             val noLrc = getString(R.string.no_lyrics)
-            if (cur?.text != noLrc) {
+            if (cur?.text != noLrc || page?.text != noLrc) {
                 prev?.text = ""
                 cur?.text = noLrc
                 next?.text = ""
+                pagePrev?.text = ""
                 page?.text = noLrc
+                pageNext?.text = ""
             }
             return
         }
@@ -1033,8 +1068,13 @@ class MainActivity : AppCompatActivity() {
             if (lrcLines[i].lineStartMs <= posMs) idx = i else break
         }
         val curLine = if (idx >= 0) lrcLines[idx] else null
-        prev?.text = if (idx > 0) lrcLines[idx - 1].text else ""
-        next?.text = if (idx + 1 < lrcLines.size) lrcLines[idx + 1].text else ""
+        val prevText = if (idx > 0) lrcLines[idx - 1].text else ""
+        val nextText = if (idx + 1 < lrcLines.size) lrcLines[idx + 1].text else ""
+        prev?.text = prevText
+        next?.text = nextText
+        // 竖屏播放页三行：上一句 / 当前句 / 下一句
+        pagePrev?.text = prevText
+        pageNext?.text = nextText
 
         if (curLine == null) {
             cur?.text = ""
@@ -1053,13 +1093,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 为逐字歌词行构建 SpannableString：已唱部分白色，未唱部分半透明灰色 */
+    /** 为逐字歌词行构建 SpannableString：已唱部分前景主色，未唱部分前景辅助色（随昼夜适配） */
     private fun buildWordHighlight(line: LyricUtils.LyricLine, posMs: Long): android.text.SpannableString {
         val sb = android.text.SpannableString(line.text)
-        val white = android.graphics.Color.WHITE
-        val dim = android.graphics.Color.argb(110, 255, 255, 255)
+        val (fgPrimary, fgDim) = ThemePalette.foreground(resolvedNight)
         // 默认全部未唱
-        sb.setSpan(android.text.style.ForegroundColorSpan(dim), 0, line.text.length,
+        sb.setSpan(android.text.style.ForegroundColorSpan(fgDim), 0, line.text.length,
             android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         // 找到已唱到的字索引（最后一个 startMs <= posMs 的字）
         var highlightEnd = 0
@@ -1069,7 +1108,7 @@ class MainActivity : AppCompatActivity() {
             } else break
         }
         if (highlightEnd > 0) {
-            sb.setSpan(android.text.style.ForegroundColorSpan(white), 0, highlightEnd,
+            sb.setSpan(android.text.style.ForegroundColorSpan(fgPrimary), 0, highlightEnd,
                 android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         return sb
@@ -1218,6 +1257,8 @@ class MainActivity : AppCompatActivity() {
         tvPageTitle?.isSelected = true
         tvPageArtist = findViewById(R.id.tvPageArtist)
         tvPageLyric = findViewById(R.id.tvPageLyric)
+        tvPageLyricPrev = findViewById(R.id.tvPageLyricPrev)
+        tvPageLyricNext = findViewById(R.id.tvPageLyricNext)
         seekBarPage = findViewById(R.id.seekBarPage)
         tvPageTimeCur = findViewById(R.id.tvPageTimeCur)
         tvPageTimeTot = findViewById(R.id.tvPageTimeTot)
@@ -1349,7 +1390,7 @@ class MainActivity : AppCompatActivity() {
         val adapter = object : android.widget.ArrayAdapter<String>(
             this, R.layout.item_theme_option, THEME_NAMES
         ) {}
-        AlertDialog.Builder(this, R.style.ThemeOverlay_WebDavPlayer_Alert)
+        val dialog = AlertDialog.Builder(this, R.style.ThemeOverlay_WebDavPlayer_Alert)
             .setTitle(R.string.dialog_title_theme)
             .setSingleChoiceItems(adapter, currentTheme) { d, which ->
                 currentTheme = which
@@ -1359,17 +1400,18 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.btn_cancel, null)
             .create()
-            .apply {
-                window?.setBackgroundDrawable(themeDialogBg())
-                show()
-            }
+        dialog.window?.setBackgroundDrawable(themeDialogBg())
+        dialog.show()
+        // 主题切换对话框前景色也随昼夜适配
+        val (fgPrimary, fgDim) = ThemePalette.foreground(resolvedNight)
+        dialog.findViewById<View?>(android.R.id.content)?.let { tintTree(it, fgPrimary, fgDim) }
     }
 
     /** 对话框背景：当前主题三色渐变 + 20dp 圆角 */
     private fun themeDialogBg(): android.graphics.drawable.GradientDrawable =
         android.graphics.drawable.GradientDrawable().apply {
             orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
-            colors = THEME_GRADS[currentTheme]
+            colors = ThemePalette.grads(currentTheme, resolvedNight)
             cornerRadius = 20f * resources.displayMetrics.density
         }
 
@@ -1418,12 +1460,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isSystemNight(): Boolean =
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
     private fun applyTheme() {
         currentTheme = themePrefs.getInt("theme", 0).coerceIn(0, THEME_NAMES.size - 1)
+        val followNight = themePrefs.getBoolean("follow_system_night", true)
+        // 关闭跟随时固定夜间（保持历史深色外观），开启时随系统昼夜切换
+        resolvedNight = if (followNight) isSystemNight() else true
+        val grads = ThemePalette.grads(currentTheme, resolvedNight)
+        val (fgPrimary, fgDim) = ThemePalette.foreground(resolvedNight)
+
         val grad = android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            THEME_GRADS[currentTheme])
-        // 窗口背景也用主题渐变：刘海/挖孔区不会露出白色
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, grads)
+        // 窗口背景也用主题渐变：刘海/挖孔区不会露出异色
         window.setBackgroundDrawable(grad)
         findViewById<View?>(R.id.rootContainer)?.background = grad
         // 竖屏播放页背景同步主题渐变
@@ -1431,7 +1482,7 @@ class MainActivity : AppCompatActivity() {
         // 封面占位用 强调色→浅强调色 渐变，与根背景区分；20dp 圆角方形
         val artGrad = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            intArrayOf(THEME_ACCENTS[currentTheme], THEME_ACCENT_LIGHTS[currentTheme]))
+            intArrayOf(ThemePalette.accent(currentTheme), ThemePalette.accentLight(currentTheme)))
         artGrad.cornerRadius = 20f * resources.displayMetrics.density
         findViewById<View?>(R.id.albumArtView)?.background = artGrad
         // 竖屏播放页大封面同步
@@ -1440,33 +1491,46 @@ class MainActivity : AppCompatActivity() {
         findViewById<View?>(R.id.queueCard)?.let { card ->
             val d = android.graphics.drawable.GradientDrawable()
             d.orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
-            d.colors = THEME_GRADS[currentTheme]
+            d.colors = grads
             val r = 22f * resources.displayMetrics.density
             d.cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             card.background = d
         }
-        // 已打开的设置对话框同步刷新
+        // 列表项随昼夜切换布局：暗色白字 / 亮色深色字
+        adapter.dark = resolvedNight
+        adapter.accentColor = ThemePalette.accentLight(currentTheme)
+        adapter.notifyDataSetChanged()
+        // 主界面树（含竖屏播放页）前景色适配
+        findViewById<View?>(R.id.rootContainer)?.let { tintTree(it, fgPrimary, fgDim) }
+        // 已打开的设置对话框同步刷新背景 + 前景色
         settingsDialog?.takeIf { it.isShowing }?.window?.setBackgroundDrawable(themeDialogBg())
-        adapter.accentColor = THEME_ACCENT_LIGHTS[currentTheme]
+        settingsDialog?.findViewById<View?>(android.R.id.content)?.let { tintTree(it, fgPrimary, fgDim) }
     }
 
-    companion object {
-        private val THEME_GRADS = arrayOf(
-            intArrayOf(0xFF39479B.toInt(), 0xFF7A4A7C.toInt(), 0xFFB04A38.toInt()),
-            intArrayOf(0xFF0B3B2C.toInt(), 0xFF15803D.toInt(), 0xFF65A30D.toInt()),
-            intArrayOf(0xFF3B0D0D.toInt(), 0xFF7F1D1D.toInt(), 0xFFDC2626.toInt()),
-            intArrayOf(0xFF0C2A52.toInt(), 0xFF1D4ED8.toInt(), 0xFF38BDF8.toInt()),
-            intArrayOf(0xFF451A03.toInt(), 0xFFC2410C.toInt(), 0xFFFBBF24.toInt()),
-            intArrayOf(0xFFA9AAB8.toInt(), 0xFF9395A6.toInt(), 0xFF7E8093.toInt()),
-            intArrayOf(0xFF9A9AA6.toInt(), 0xFF75757F.toInt(), 0xFF55555E.toInt()),
-            intArrayOf(0xFF0C0C10.toInt(), 0xFF17171D.toInt(), 0xFF26262E.toInt()))
-        private val THEME_ACCENTS = intArrayOf(
-            0xFF6C5CE7.toInt(), 0xFF1DB954.toInt(), 0xFFDD001B.toInt(),
-            0xFF3B82F6.toInt(), 0xFFF59E0B.toInt(), 0xFF8E7CF3.toInt(),
-            0xFF03DAC5.toInt(), 0xFF03DAC5.toInt())
-        private val THEME_ACCENT_LIGHTS = intArrayOf(
-            0xFFA29BFE.toInt(), 0xFF4ADE80.toInt(), 0xFFF87171.toInt(),
-            0xFF7DD3FC.toInt(), 0xFFFCD34D.toInt(), 0xFFC4B8FD.toInt(),
-            0xFF7DF5EA.toInt(), 0xFF7DF5EA.toInt())
+    /**
+     * 递归把硬编码的白字 / 白图标切换为当前背景适配的前景色；
+     * 原始色记录在 WeakHashMap，多次 applyTheme 不会基于已改色值误判。
+     * 强调色、textPrimary 等保持不动。
+     */
+    private fun tintTree(v: View, fgPrimary: Int, fgDim: Int) {
+        when (v) {
+            is TextView -> {
+                val orig = origTextColors.getOrPut(v) { v.currentTextColor }
+                if (orig == android.graphics.Color.WHITE) v.setTextColor(fgPrimary)
+                else if (orig == 0x99FFFFFF.toInt() || orig == 0xB3FFFFFF.toInt()) v.setTextColor(fgDim)
+                v.setHintTextColor(fgDim)
+            }
+            is ImageView -> {
+                v.imageTintList?.defaultColor?.let { c ->
+                    val orig = origIconTints.getOrPut(v) { c }
+                    if (orig == android.graphics.Color.WHITE) {
+                        v.imageTintList = android.content.res.ColorStateList.valueOf(fgPrimary)
+                    }
+                }
+            }
+        }
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) tintTree(v.getChildAt(i), fgPrimary, fgDim)
+        }
     }
 }

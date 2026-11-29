@@ -455,23 +455,59 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent" />
 
-            <!-- 当前句歌词 -->
-            <TextView
-                android:id="@+id/tvPageLyric"
+            <!-- 三行歌词：上一句减淡 / 当前句强调 / 下一句减淡，垂直居中于歌手与进度条之间 -->
+            <LinearLayout
+                android:id="@+id/lyricBlock"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:textSize="@dimen/text_body"
-                android:textColor="@android:color/white"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:text=""
+                android:layout_height="0dp"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:gravity="center"
                 app:layout_constraintTop_toBottomOf="@id/tvPageArtist"
+                app:layout_constraintBottom_toTopOf="@id/progressRow"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintEnd_toEndOf="parent" />
+                app:layout_constraintEnd_toEndOf="parent">
+
+                <TextView
+                    android:id="@+id/tvPageLyricPrev"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textSize="@dimen/text_caption"
+                    android:textColor="@color/player_text_dim"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="" />
+
+                <TextView
+                    android:id="@+id/tvPageLyric"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="6dp"
+                    android:gravity="center"
+                    android:textSize="@dimen/text_body"
+                    android:textColor="@android:color/white"
+                    android:textStyle="bold"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="" />
+
+                <TextView
+                    android:id="@+id/tvPageLyricNext"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textSize="@dimen/text_caption"
+                    android:textColor="@color/player_text_dim"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="" />
+            </LinearLayout>
 
             <!-- 进度条 + 两端时长 -->
             <LinearLayout
+                android:id="@+id/progressRow"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
