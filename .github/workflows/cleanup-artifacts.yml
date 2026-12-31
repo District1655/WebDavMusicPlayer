@@ -1,0 +1,137 @@
+name: Cleanup old Actions artifacts
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      keep_runs:
+        description: 'Latest artifact runs to keep per workflow'
+        required: true
+        default: '1'
+        type: number
+      dry_run:
+        description: 'List artifacts that would be deleted without deleting them'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: cleanup-actions-artifacts-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete old artifacts, keeping the latest completed run per workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_RUNS: ${{ inputs.keep_runs || '1' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+
+          repo="$GITHUB_REPOSITORY"
+          keep="$KEEP_RUNS"
+
+          if ! [[ "$keep" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::keep_runs must be a positive integer, got: $keep"
+            exit 1
+          fi
+
+          echo "Repository: $repo"
+          echo "Keep latest $keep completed artifact run(s) per workflow; dry_run=$DRY_RUN"
+
+          gh api --paginate "repos/$repo/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | [.id,.workflow_run.id,.created_at,.name] | @tsv' \
+            > artifacts.tsv
+
+          if [ ! -s artifacts.tsv ]; then
+            echo "No Actions artifacts found."
+            exit 0
+          fi
+
+          # The artifact API does not expose workflow_id/status directly. Map run IDs
+          # through the runs API; if this mapping is incomplete, unknown runs are kept.
+          gh api --paginate "repos/$repo/actions/runs?per_page=100" \
+            --jq '.workflow_runs[] | [.id,.workflow_id,.status] | @tsv' \
+            > workflow-runs.tsv || true
+
+          awk -F '\t' '
+            NR==FNR {
+              workflow_id[$1]=$2
+              run_status[$1]=$3
+              next
+            }
+            {
+              artifact_id=$1
+              run_id=$2
+              created_at=$3
+              name=$4
+              wf=workflow_id[run_id]
+              if (wf == "") wf="unknown-run-" run_id
+              status=run_status[run_id]
+              if (status == "") status="unknown"
+              print wf "\t" run_id "\t" artifact_id "\t" created_at "\t" name "\t" status
+            }
+          ' workflow-runs.tsv artifacts.tsv \
+            | sort -k1,1 -k4,4r \
+            > artifacts-with-workflow.tsv
+
+          awk -F '\t' -v keep="$keep" '
+            {
+              wf=$1
+              run_id=$2
+              artifact_id=$3
+              status=$6
+
+              # Never delete artifacts from queued/in-progress runs. Unknown status is
+              # also preserved so a run-mapping API failure cannot cause broad deletion.
+              if (status != "completed") next
+
+              if (!(wf in run_count)) run_count[wf]=0
+              run_key=wf SUBSEP run_id
+              if (!(run_key in seen_run)) {
+                seen_run[run_key]=1
+                run_count[wf]++
+              }
+
+              if (run_count[wf] > keep) print artifact_id
+            }
+          ' artifacts-with-workflow.tsv > delete-ids.txt
+
+          total=$(wc -l < artifacts.tsv | tr -d ' ')
+          candidates=$(wc -l < delete-ids.txt | tr -d ' ')
+          echo "Artifacts found: $total; deletion candidates: $candidates"
+
+          deleted=0
+          failed=0
+
+          while IFS= read -r artifact_id; do
+            [ -z "$artifact_id" ] && continue
+
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[dry-run] would delete artifact $artifact_id"
+            else
+              if gh api -X DELETE "repos/$repo/actions/artifacts/$artifact_id" --silent; then
+                echo "Deleted artifact $artifact_id"
+                deleted=$((deleted + 1))
+              else
+                echo "::warning::Failed to delete artifact $artifact_id"
+                failed=$((failed + 1))
+              fi
+            fi
+          done < delete-ids.txt
+
+          if [ "$DRY_RUN" != "true" ]; then
+            echo "Deleted: $deleted; failed: $failed"
+            if [ "$failed" -gt 0 ]; then
+              exit 1
+            fi
+          fi
