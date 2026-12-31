@@ -139,21 +139,23 @@ jobs:
           deleted=0
           failed=0
 
-          while IFS= read -r artifact_id; do
-            [ -z "$artifact_id" ] && continue
+          if [ -f delete-ids.txt ]; then
+            while IFS= read -r artifact_id; do
+              [ -z "$artifact_id" ] && continue
 
-            if [ "$DRY_RUN" = "true" ]; then
-              echo "[dry-run] would delete artifact $artifact_id"
-            else
-              if gh api -X DELETE "repos/$repo/actions/artifacts/$artifact_id" --silent; then
-                echo "Deleted artifact $artifact_id"
-                deleted=$((deleted + 1))
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "[dry-run] would delete artifact $artifact_id"
               else
-                echo "::warning::Failed to delete artifact $artifact_id"
-                failed=$((failed + 1))
+                if gh api -X DELETE "repos/$repo/actions/artifacts/$artifact_id" --silent; then
+                  echo "Deleted artifact $artifact_id"
+                  deleted=$((deleted + 1))
+                else
+                  echo "::warning::Failed to delete artifact $artifact_id"
+                  failed=$((failed + 1))
+                fi
               fi
-            fi
-          done < delete-ids.txt
+            done < delete-ids.txt
+          fi
 
           if [ "$DRY_RUN" != "true" ]; then
             echo "Deleted: $deleted; failed: $failed"
